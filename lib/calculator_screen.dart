@@ -383,72 +383,147 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
   }
 
   void _handleScientificOperation(String operation) {
+    // Agar koi expression likha hai toh pehle calculate karo
+    if (expression.isNotEmpty) {
+      _calculateResult();
+    }
+
     double currentValue = double.tryParse(result) ?? 0;
     double newValue = 0;
+    String newExpression = "";
 
     try {
       switch (operation) {
         case Btn.sin:
           newValue = sin(currentValue * pi / 180);
+          newExpression = "sin($currentValue)";
           break;
         case Btn.cos:
           newValue = cos(currentValue * pi / 180);
+          newExpression = "cos($currentValue)";
           break;
         case Btn.tan:
           newValue = tan(currentValue * pi / 180);
+          newExpression = "tan($currentValue)";
           break;
         case Btn.arcsin:
-          newValue = asin(currentValue) * 180 / pi;
+          if (currentValue >= -1 && currentValue <= 1) {
+            newValue = asin(currentValue) * 180 / pi;
+            newExpression = "sin⁻¹($currentValue)";
+          } else {
+            setState(() {
+              result = "Error (out of range)";
+            });
+            return;
+          }
           break;
         case Btn.arccos:
-          newValue = acos(currentValue) * 180 / pi;
+          if (currentValue >= -1 && currentValue <= 1) {
+            newValue = acos(currentValue) * 180 / pi;
+            newExpression = "cos⁻¹($currentValue)";
+          } else {
+            setState(() {
+              result = "Error (out of range)";
+            });
+            return;
+          }
           break;
         case Btn.arctan:
           newValue = atan(currentValue) * 180 / pi;
+          newExpression = "tan⁻¹($currentValue)";
           break;
         case Btn.log:
-          newValue = log(currentValue) / ln10;
+          if (currentValue > 0) {
+            newValue = log(currentValue) / ln10;
+            newExpression = "log($currentValue)";
+          } else {
+            setState(() {
+              result = "Error (log of ≤0)";
+            });
+            return;
+          }
           break;
         case Btn.ln:
-          newValue = log(currentValue);
+          if (currentValue > 0) {
+            newValue = log(currentValue);
+            newExpression = "ln($currentValue)";
+          } else {
+            setState(() {
+              result = "Error (ln of ≤0)";
+            });
+            return;
+          }
           break;
         case Btn.sqrt:
-          newValue = sqrt(currentValue);
+          if (currentValue >= 0) {
+            newValue = sqrt(currentValue);
+            newExpression = "√($currentValue)";
+          } else {
+            setState(() {
+              result = "Error (negative sqrt)";
+            });
+            return;
+          }
           break;
         case Btn.square:
           newValue = currentValue * currentValue;
+          newExpression = "$currentValue²";
           break;
         case Btn.cube:
           newValue = currentValue * currentValue * currentValue;
+          newExpression = "$currentValue³";
           break;
         case Btn.fact:
-          newValue = _factorial(currentValue.toInt()).toDouble();
+          if (currentValue >= 0 && currentValue <= 170 && currentValue == currentValue.toInt()) {
+            newValue = _factorial(currentValue.toInt()).toDouble();
+            newExpression = "$currentValue!";
+          } else {
+            setState(() {
+              result = "Error (invalid factorial)";
+            });
+            return;
+          }
           break;
         case Btn.reciprocal:
-          newValue = 1 / currentValue;
+          if (currentValue != 0) {
+            newValue = 1 / currentValue;
+            newExpression = "1/$currentValue";
+          } else {
+            setState(() {
+              result = "Error (divide by zero)";
+            });
+            return;
+          }
           break;
         case Btn.tenPower:
           newValue = pow(10, currentValue).toDouble();
+          newExpression = "10^$currentValue";
           break;
         case Btn.pi:
           newValue = pi;
+          newExpression = "π";
           break;
         case Btn.e_const:
           newValue = e;
+          newExpression = "e";
           break;
+        default:
+          return;
       }
 
+      // Format result (remove .0 if needed)
       String newResult = newValue.toString();
-      if (newResult.endsWith(".0")) {
-        newResult = newResult.substring(0, newResult.length - 2);
+      if (newResult.contains('.')) {
+        // Limit to 10 decimal places
+        newResult = newValue.toStringAsFixed(10).replaceAll(RegExp(r'0*$'), '').replaceAll(RegExp(r'\.$'), '');
       }
 
       setState(() {
         result = newResult;
-        expression += operation;
-        _addToHistory(expression, result);
+        _addToHistory(newExpression, newResult);
         expression = "";
       });
+
     } catch (e) {
       setState(() {
         result = "Error";
@@ -490,27 +565,66 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
   }
 
   double _evaluateExpression(String expression) {
-    List<String> tokens = expression.split(RegExp(r'([+\-*/])'));
-    List<String> operators = expression.split(RegExp(r'[0-9.]+')).where((op) => op.isNotEmpty).toList();
+    // Support for % sign
+    String expr = expression.replaceAll('×', '*').replaceAll('÷', '/');
 
-    double value = double.parse(tokens[0]);
-    for (int i = 0; i < operators.length && i + 1 < tokens.length; i++) {
-      double next = double.parse(tokens[i + 1]);
-      switch (operators[i]) {
-        case '+':
-          value += next;
-          break;
-        case '-':
-          value -= next;
-          break;
-        case '*':
-          value *= next;
-          break;
-        case '/':
-          value /= next;
-          break;
+    // Handle percentage
+    if (expr.contains('%')) {
+      expr = expr.replaceAll('%', '/100');
+    }
+
+    // Simple evaluation with order of operations
+    // First handle multiplication and division
+    List<String> addParts = expr.split(RegExp(r'(?=[+\-])'));
+
+    double result = 0;
+    String currentOp = "+";
+
+    for (String part in addParts) {
+      if (part.isEmpty) continue;
+
+      String op = "+";
+      String numStr = part;
+
+      if (part.startsWith('+') || part.startsWith('-')) {
+        op = part[0];
+        numStr = part.substring(1);
+      }
+
+      // Handle multiplication and division in this part
+      double value = _evaluateMulDiv(numStr);
+
+      if (op == '+') {
+        result += value;
+      } else if (op == '-') {
+        result -= value;
       }
     }
+
+    return result;
+  }
+
+  double _evaluateMulDiv(String expression) {
+    List<String> parts = expression.split(RegExp(r'([*/])'));
+    List<String> operators = expression.split(RegExp(r'[0-9.]+')).where((op) => op.isNotEmpty).toList();
+
+    if (parts.isEmpty) return 0;
+
+    double value = double.parse(parts[0]);
+
+    for (int i = 0; i < operators.length && i + 1 < parts.length; i++) {
+      double next = double.parse(parts[i + 1]);
+      if (operators[i] == '*') {
+        value *= next;
+      } else if (operators[i] == '/') {
+        if (next != 0) {
+          value /= next;
+        } else {
+          throw Exception("Division by zero");
+        }
+      }
+    }
+
     return value;
   }
 
